@@ -63,3 +63,39 @@ Takeaways:
   starts pay a rehash, 128k wastes cache. Table doubles when load > 1/2.
 - These variants still built a string for every distinct word and fully
   sorted them for the top 10 — round 2 removes that too.
+
+## Round 2 — custom hash table + threshold top-10 selection
+
+`main.ts` rewritten around the winning strategy, plus two refinements the
+exploration variants did not have:
+
+- Top-10 by count threshold instead of materialising/sorting every distinct
+  word: one pass finds the 10th-largest count, a second collects slots above
+  it and slots tied at it; ties at the boundary are resolved with a bounded
+  max-heap keeping the lexicographically smallest `need` words (byte-wise
+  compare in the Buffer). Strings are created only for the final ≤10 words.
+  This also handles the pathological all-counts-equal case (e.g. 200k
+  distinct words seen once) without sorting all of them.
+- Initial capacity scales with input size (1k, doubling while `cap*16 < n`,
+  capped at 64k) so tiny inputs do not zero a 1 MB table; the table still
+  doubles at load > 1/2, so correctness never depends on the guess.
+- Output directory is only created on `ENOENT` (no `mkdir` syscall on the
+  normal path).
+
+Correctness: `node test.mjs` — 79/79 pass again (examples byte-exact,
+boundary + fuzz vs naive reference, incl. tie-across-top-10-boundary and
+5,000-char word cases).
+
+Spawn benchmark (median wall, incl. startup, same method as round 1):
+
+| dataset | round 1 | round 2 |
+|---|---|---|
+| practice 1.37 MB | 262.4 ms | 187.3 ms |
+| synth 0.8 MB, vocab 20k | 202.3 ms | 184.9 ms |
+| synth 4 MB, vocab 20k | 377.8 ms | 212.3 ms |
+| synth 4 MB, vocab 100 | 323.4 ms | 206.9 ms |
+| synth 4 MB, vocab 200k | 585.2 ms | 275.4 ms |
+
+(Wall times include ~110 ms of throttled Node startup on this machine, which
+compresses the ratios; in-process the counting core went 69.7 → ~27 ms on
+practice before the threshold-selection saving.)
