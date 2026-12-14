@@ -16,10 +16,10 @@ const examplesDir = join(here, '..', 'word-freq-01-kit',
 let seed = 987654321;
 const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
 
-function makeVocab(n, maxLen = 12) {
+function makeVocab(n, maxLen = 12, minLen = 2) {
   const v = new Set();
   while (v.size < n) {
-    const len = 2 + Math.floor(rnd() * (maxLen - 1));
+    const len = minLen + Math.floor(rnd() * (maxLen - minLen + 1));
     let w = '';
     for (let i = 0; i < len; i++) w += 'abcdefghijklmnopqrstuvwxyz'[Math.floor(rnd() * 26)];
     v.add(w);
@@ -47,6 +47,7 @@ const datasets = [
   ['synth-4MB-v20k', synth(4e6, vocab20k)],
   ['synth-4MB-v100', synth(4e6, makeVocab(100))],
   ['synth-4MB-v200k', synth(4e6, makeVocab(200000))],
+  ['synth-4MB-longwords', synth(4e6, makeVocab(20000, 25, 15))],
 ];
 
 for (const [label, data] of datasets) {

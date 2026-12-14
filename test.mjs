@@ -66,6 +66,13 @@ const cases = [
     'zz zz yy yy xx xx ww ww vv vv',
   // counts descending with internal ties
   'm m m n n n o o p p q r s t u v w',
+  // long words sharing a >10-char prefix (packed key must not merge them)
+  'abcdefghijka abcdefghijkb abcdefghijka abcdefghijkc abcdefghijkb abcdefghijka',
+  // very long distinct words sharing a 300-char prefix
+  ('a'.repeat(300) + 'b ').repeat(3) + ('a'.repeat(300) + 'c ').repeat(2) +
+    'a'.repeat(300) + 'd',
+  // 10/11/12-char words (packed-key exactness boundary)
+  'abcdefghij abcdefghijk abcdefghijkl abcdefghij abcdefghijk abcdefghij',
 ];
 for (let i = 0; i < cases.length; i++)
   check('boundary ' + i, Buffer.from(cases[i]), Buffer.from(reference(Buffer.from(cases[i]))));

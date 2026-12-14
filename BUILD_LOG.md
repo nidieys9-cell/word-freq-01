@@ -99,3 +99,51 @@ Spawn benchmark (median wall, incl. startup, same method as round 1):
 (Wall times include ~110 ms of throttled Node startup on this machine, which
 compresses the ratios; in-process the counting core went 69.7 → ~27 ms on
 practice before the threshold-selection saving.)
+
+## Round 3 — packed base-32 key (exact identity, no byte compare on hits)
+
+Idea: pack each word into a base-32 number (digits 1..26 for a..z) during the
+scan. For words up to 10 chars the key is an exact integer < 2^50 and
+uniquely identifies the word (no zero digit, so length is implicit), so a
+table hit needs only `keys[idx] === key && lens[idx] === len` — no byte-by-
+byte comparison, which round 2 paid on every repeat occurrence. Longer words
+keep a deterministic prefix key and are disambiguated by byte comparison.
+
+In-process medians (round-robin timing, same buffers; ms):
+
+| variant | practice | 0.8 MB v20k | 4 MB v20k | 4 MB v100 | 4 MB v200k | 4 MB longwords |
+|---|---|---|---|---|---|---|
+| round 2 (h*31 table + byte compare) | 14.4 | 7.9 | 36.3 | 27.5 | 64.9 | — |
+| packed key, first-10 only (counter) | 12.1 | 6.9 | 29.5 | 24.0 | 67.2 | 25.9 |
+| packed key, pack-while-key<2^50, 1-imul hash, Uint8 view, cached byte | 11.7 | 6.9 | 29.2 | 23.3 | 66.0 | 26.5 |
+| two 32-bit fingerprints, no compare (probabilistic, rejected) | 11.4 | 5.9 | 23.4 | 19.4 | 55.1 | — |
+
+Other things measured and rejected: interleaved table layout (no consistent
+gain), float/shift hash updates (wash), two-phase scan-then-hash (slower),
+cap 32k/128k (worse), grow-at-70% (wash), pointer-bounded first-10 packing
+(faster on long words, ~7% slower on practice-like short words).
+
+Important correctness trap found by the long-word dataset: packing without a
+cap makes the key a huge float whose low 32 bits are all zero, so every long
+word hashes to the same bucket (190–2,900 ms on 4 MB longwords vs ~26 ms
+capped). The shipped version stops packing once `key >= 2^50`, which keeps
+≤10-char keys exact and long-word keys well distributed. The dual-fingerprint
+variant is faster still but only probabilistically correct; not shipped.
+
+Correctness: `node test.mjs` — 82/82 pass (added long-word same-prefix,
+300-char-prefix, and 10/11/12-char boundary cases).
+
+Spawn benchmark, median of 15 (wall, incl. startup; this machine's throttled
+Node startup is a ~160 ms floor, so these mostly show the floor — in-process
+core time on practice is ~11.7 ms vs round 1's ~69.7 ms):
+
+| dataset | median | min |
+|---|---|---|
+| practice 1.37 MB | 203.1 ms | 170.4 ms |
+| synth 0.8 MB, vocab 20k | 197.2 ms | 165.3 ms |
+| synth 4 MB, vocab 20k | 211.6 ms | 195.2 ms |
+| synth 4 MB, vocab 100 | 200.3 ms | 190.1 ms |
+| synth 4 MB, vocab 200k | 272.7 ms | 260.7 ms |
+| synth 4 MB, long words (15–25 chars) | 205.2 ms | 189.9 ms |
+
+All comfortably inside the 1.5 s/case limit even under local throttling.
